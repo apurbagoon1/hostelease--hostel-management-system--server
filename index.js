@@ -38,6 +38,38 @@ async function run() {
             res.send(result);
         });
 
+        app.post('/create-payment-intent', async (req, res) => {
+            try {
+                const { amount } = req.body;
+                if (!amount) {
+                    return res.status(400).send({ error: "Amount is required" });
+                }
+                const paymentIntent = await stripe.paymentIntents.create({
+                    amount: Math.round(amount * 100), 
+                    currency: 'usd',
+                    payment_method_types: ['card'],
+                });
+                res.send({ clientSecret: paymentIntent.client_secret });
+            } catch (error) {
+                console.error("Payment Intent Error:", error);
+                res.status(500).send({ error: error.message });
+            }
+        });
+
+        app.post('/payments', async (req, res) => {
+            const { userEmail, package, amount, transactionId } = req.body;
+            await client.db("hostelease_user").collection("payments").insertOne({
+                userEmail, package, amount, transactionId, date: new Date()
+            });
+
+            await client.db("hostelease_user").collection("users").updateOne(
+                { email: userEmail },
+                { $set: { badge: package } },
+                { upsert: true }
+            );
+            res.send({ message: "Payment recorded & badge updated." });
+        });
+
         app.get('/users', async (req, res) => {
             const users = await usersCollection.find().toArray();
             res.send(users);
