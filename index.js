@@ -71,8 +71,29 @@ async function run() {
         });
 
         app.get('/users', async (req, res) => {
-            const users = await usersCollection.find().toArray();
+            const search = req.query.search || "";
+            const query = {
+                $or: [
+                    { name: { $regex: search, $options: 'i' } },
+                    { email: { $regex: search, $options: 'i' } }
+                ]
+            };
+            const users = await usersCollection.find(query).toArray();
             res.send(users);
+        });
+
+        app.get('/users/:email', async (req, res) => {
+            const email = req.params.email;
+            const user = await usersCollection.findOne({ email });
+            res.send(user || {});
+        });
+
+        app.patch('/users/admin/:id', async (req, res) => {
+            const id = req.params.id;
+            const filter = { _id: new ObjectId(id) };
+            const update = { $set: { role: 'admin' } };
+            const result = await usersCollection.updateOne(filter, update);
+            res.send(result);
         });
 
         // Send a ping to confirm a successful connection
