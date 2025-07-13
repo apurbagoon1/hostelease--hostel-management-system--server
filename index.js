@@ -87,6 +87,12 @@ async function run() {
             res.send(result);
         });
 
+        app.post('/reviews', async (req, res) => {
+            const review = req.body;
+            const result = await client.db("hostelease_user").collection("reviews").insertOne(review);
+            res.send(result);
+        });
+
         app.get('/users', async (req, res) => {
             const search = req.query.search || "";
             const query = {
@@ -118,6 +124,12 @@ async function run() {
             res.send(meal);
         });
 
+        app.get('/reviews/:mealId', async (req, res) => {
+            const mealId = req.params.mealId;
+            const reviews = await client.db("hostelease_user").collection("reviews").find({ mealId }).toArray();
+            res.send(reviews);
+        });
+
         app.patch('/users/admin/:id', async (req, res) => {
             const id = req.params.id;
             const filter = { _id: new ObjectId(id) };
@@ -135,7 +147,6 @@ async function run() {
             const email = req.body.email;
             const mealsCollection = client.db("hostelease_user").collection("meals");
 
-            // avoid duplicate likes
             const meal = await mealsCollection.findOne({ _id: new ObjectId(id) });
             if (meal.likedBy?.includes(email)) {
                 return res.status(400).send({ message: "Already liked" });
@@ -148,6 +159,30 @@ async function run() {
                     $addToSet: { likedBy: email }
                 }
             );
+            res.send(result);
+        });
+
+        app.patch('/meals/rate/:id', async (req, res) => {
+            const mealId = req.params.id;
+            const { rating, userEmail } = req.body;
+
+            const collection = client.db("hostelease_user").collection("meals");
+
+            const meal = await collection.findOne({ _id: new ObjectId(mealId) });
+            if (!meal) {
+                return res.status(404).send({ message: "Meal not found" });
+            }
+
+            const newRating = (meal.rating * (meal.reviews_count || 0) + rating) / ((meal.reviews_count || 0) + 1);
+
+            const result = await collection.updateOne(
+                { _id: new ObjectId(mealId) },
+                {
+                    $set: { rating: newRating },
+                    $inc: { reviews_count: 1 }
+                }
+            );
+
             res.send(result);
         });
 
