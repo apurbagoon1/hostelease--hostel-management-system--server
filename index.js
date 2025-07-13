@@ -99,6 +99,13 @@ async function run() {
             res.send(user || {});
         });
 
+        app.get('/meals', async (req, res) => {
+            const category = req.query.category;
+            const query = category && category !== 'All' ? { category } : {};
+            const meals = await client.db("hostelease_user").collection("meals").find(query).limit(9).toArray();
+            res.send(meals);
+        });
+
         app.patch('/users/admin/:id', async (req, res) => {
             const id = req.params.id;
             const filter = { _id: new ObjectId(id) };
