@@ -1,7 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
-const { MongoClient, ServerApiVersion } = require('mongodb');
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 
 dotenv.config();
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
@@ -45,7 +45,7 @@ async function run() {
                     return res.status(400).send({ error: "Amount is required" });
                 }
                 const paymentIntent = await stripe.paymentIntents.create({
-                    amount: Math.round(amount * 100), 
+                    amount: Math.round(amount * 100),
                     currency: 'usd',
                     payment_method_types: ['card'],
                 });
@@ -68,6 +68,17 @@ async function run() {
                 { upsert: true }
             );
             res.send({ message: "Payment recorded & badge updated." });
+        });
+
+        app.post('/meals', async (req, res) => {
+            try {
+                const meal = req.body;
+                await client.db("hostelease_user").collection("meals").insertOne(meal);
+                res.send({ success: true, message: "Meal added successfully" });
+            } catch (err) {
+                console.error("Error adding meal:", err);
+                res.status(500).send({ success: false, message: "Failed to add meal" });
+            }
         });
 
         app.get('/users', async (req, res) => {
@@ -93,7 +104,11 @@ async function run() {
             const filter = { _id: new ObjectId(id) };
             const update = { $set: { role: 'admin' } };
             const result = await usersCollection.updateOne(filter, update);
-            res.send(result);
+            if (result.modifiedCount > 0) {
+                res.send({ success: true, message: "User promoted to admin." });
+            } else {
+                res.send({ success: false, message: "No changes made. User may already be admin." });
+            }
         });
 
         // Send a ping to confirm a successful connection
