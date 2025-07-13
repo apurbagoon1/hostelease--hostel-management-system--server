@@ -106,6 +106,12 @@ async function run() {
             res.send(meals);
         });
 
+        app.get('/meals/:id', async (req, res) => {
+            const id = req.params.id;
+            const meal = await client.db("hostelease_user").collection("meals").findOne({ _id: new ObjectId(id) });
+            res.send(meal);
+        });
+
         app.patch('/users/admin/:id', async (req, res) => {
             const id = req.params.id;
             const filter = { _id: new ObjectId(id) };
