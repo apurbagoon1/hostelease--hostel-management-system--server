@@ -81,6 +81,12 @@ async function run() {
             }
         });
 
+        app.post('/meal-requests', async (req, res) => {
+            const request = req.body;
+            const result = await client.db("hostelease_user").collection("meal_requests").insertOne(request);
+            res.send(result);
+        });
+
         app.get('/users', async (req, res) => {
             const search = req.query.search || "";
             const query = {
@@ -122,6 +128,27 @@ async function run() {
             } else {
                 res.send({ success: false, message: "No changes made. User may already be admin." });
             }
+        });
+
+        app.patch('/meals/like/:id', async (req, res) => {
+            const id = req.params.id;
+            const email = req.body.email;
+            const mealsCollection = client.db("hostelease_user").collection("meals");
+
+            // avoid duplicate likes
+            const meal = await mealsCollection.findOne({ _id: new ObjectId(id) });
+            if (meal.likedBy?.includes(email)) {
+                return res.status(400).send({ message: "Already liked" });
+            }
+
+            const result = await mealsCollection.updateOne(
+                { _id: new ObjectId(id) },
+                {
+                    $inc: { likes: 1 },
+                    $addToSet: { likedBy: email }
+                }
+            );
+            res.send(result);
         });
 
         // Send a ping to confirm a successful connection
