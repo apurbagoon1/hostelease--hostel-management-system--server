@@ -109,10 +109,6 @@ async function run() {
         });
 
         app.get('/meals', async (req, res) => {
-            const page = parseInt(req.query.page) || 1;
-            const limit = parseInt(req.query.limit) || 6;
-            const skip = (page - 1) * limit;
-
             const search = req.query.search || "";
             const categories = req.query.categories ? req.query.categories.split(",") : [];
             const sort = req.query.sort;
@@ -134,13 +130,19 @@ async function run() {
                 sortQuery._id = -1;
             }
 
-            const meals = await mealsCollection
-                .find(query)
-                .sort(sortQuery)
-                .skip(skip)
-                .limit(limit)
-                .toArray();
+            const limit = parseInt(req.query.limit);
+            const skip = parseInt(req.query.skip);
 
+            let cursor = mealsCollection.find(query).sort(sortQuery);
+
+            if (!isNaN(limit)) {
+                cursor = cursor.limit(limit);
+            }
+            if (!isNaN(skip)) {
+                cursor = cursor.skip(skip);
+            }
+
+            const meals = await cursor.toArray();
             res.send(meals);
         });
 
@@ -201,6 +203,40 @@ async function run() {
                 }
             );
             res.send(result);
+        });
+
+        app.patch('/meals/:id', async (req, res) => {
+            const id = req.params.id;
+            const updates = req.body;
+            try {
+                const result = await mealsCollection.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: updates }
+                );
+                if (result.matchedCount === 0) {
+                    return res.status(404).send({ error: "Meal not found" });
+                }
+                res.send({ success: true });
+            } catch (err) {
+                console.error(err);
+                res.status(500).send({ error: "Server error" });
+            }
+        });
+
+        app.delete('/meals/:id', async (req, res) => {
+            const id = req.params.id;
+
+            try {
+                const result = await mealsCollection.deleteOne({ _id: new ObjectId(id) });
+                if (result.deletedCount === 1) {
+                    res.send({ success: true });
+                } else {
+                    res.status(404).send({ error: "Meal not found" });
+                }
+            } catch (err) {
+                console.error(err);
+                res.status(500).send({ error: "Server error" });
+            }
         });
 
         // =====================
