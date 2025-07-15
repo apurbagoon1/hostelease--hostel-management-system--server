@@ -257,9 +257,76 @@ async function run() {
             }
         });
 
+        // ======================
+        // UPCOMING MEALS
         // =====================
+        app.post('/upcoming-meals', async (req, res) => {
+            const meal = req.body;
+            await upcomingMealsCollection.insertOne(meal);
+            res.send({ success: true, message: "Upcoming meal added successfully" });
+        });
+
+        app.get('/upcoming-meals', async (req, res) => {
+            const meals = await upcomingMealsCollection.find().sort({ likes: -1 }).toArray();
+            res.send(meals);
+        });
+
+        app.patch('/upcoming-meals/publish/:id', async (req, res) => {
+            const id = req.params.id;
+            const meal = await upcomingMealsCollection.findOne({ _id: new ObjectId(id) });
+
+            if (!meal) return res.status(404).send({ message: "Meal not found" });
+
+            await mealsCollection.insertOne({
+                ...meal,
+                post_time: new Date()
+            });
+
+            await upcomingMealsCollection.deleteOne({ _id: new ObjectId(id) });
+
+            res.send({ message: "Meal published to main collection" });
+        });
+
+        app.patch('/upcoming-meals/like/:id', async (req, res) => {
+            const id = req.params.id;
+            const email = req.body.email;
+
+            const meal = await upcomingMealsCollection.findOne({ _id: new ObjectId(id) });
+
+            if (!meal) return res.status(404).send({ message: "Meal not found" });
+
+            if (meal.likedBy?.includes(email)) {
+                return res.status(400).send({ message: "You already liked this meal" });
+            }
+
+            const newLikes = (meal.likes || 0) + 1;
+
+            await upcomingMealsCollection.updateOne(
+                { _id: new ObjectId(id) },
+                {
+                    $inc: { likes: 1 },
+                    $addToSet: { likedBy: email }
+                }
+            );
+
+            if (newLikes >= 10) {
+                await mealsCollection.insertOne({
+                    ...meal,
+                    likes: newLikes, 
+                    post_time: new Date()
+                });
+
+                await upcomingMealsCollection.deleteOne({ _id: new ObjectId(id) });
+
+                return res.send({ message: "Meal auto published to main collection." });
+            }
+
+            res.send({ message: "Liked successfully." });
+        });
+
+        // ===============
         // REQUESTS
-        // =====================
+        // ===============
         app.post('/meal-requests', async (req, res) => {
             const request = req.body;
             const result = await requestsCollection.insertOne(request);
