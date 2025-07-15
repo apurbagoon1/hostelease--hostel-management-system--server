@@ -32,6 +32,7 @@ async function run() {
         const paymentsCollection = db.collection("payments");
         const requestsCollection = db.collection("meal_requests");
         const reviewsCollection = db.collection("reviews");
+        const upcomingMealsCollection = db.collection("upcomingMeals");
 
         // ==========
         // USERS
@@ -257,13 +258,52 @@ async function run() {
         });
 
         // =====================
-        // REVIEWS & REQUESTS
+        // REQUESTS
         // =====================
         app.post('/meal-requests', async (req, res) => {
             const request = req.body;
             const result = await requestsCollection.insertOne(request);
             res.send(result);
         });
+
+        app.get('/meal-requests', async (req, res) => {
+            try {
+                const search = req.query.search || "";
+                let query = {};
+                if (search) {
+                    query = {
+                        $or: [
+                            { userName: { $regex: search, $options: "i" } },
+                            { userEmail: { $regex: search, $options: "i" } }
+                        ]
+                    };
+                }
+
+                const requests = await requestsCollection.find(query).toArray();
+                res.send(requests);
+            } catch (err) {
+                console.error("Failed to fetch requests:", err);
+                res.status(500).send({ message: "Failed to fetch requests" });
+            }
+        });
+
+        app.patch('/meal-requests/:id/serve', async (req, res) => {
+            const id = req.params.id;
+            try {
+                const result = await requestsCollection.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: { status: "delivered" } }
+                );
+                res.send(result);
+            } catch (err) {
+                console.error("Failed to update status:", err);
+                res.status(500).send({ message: "Failed to update status" });
+            }
+        });
+
+        // =====================
+        // REVIEWS 
+        // =====================
 
         app.post('/reviews', async (req, res) => {
             const review = req.body;
