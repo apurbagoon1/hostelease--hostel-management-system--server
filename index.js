@@ -100,6 +100,23 @@ async function run() {
             res.send({ message: "Payment recorded & badge updated." });
         });
 
+        app.get('/payments', async (req, res) => {
+            try {
+                const userEmail = req.query.email;
+
+                let query = {};
+                if (userEmail) {
+                    query = { userEmail };
+                }
+
+                const payments = await paymentsCollection.find(query).toArray();
+                res.send(payments);
+            } catch (err) {
+                console.error("Failed to fetch payments:", err);
+                res.status(500).send({ message: "Failed to fetch payments" });
+            }
+        });
+
         // =========
         // MEALS
         // =========
@@ -312,7 +329,7 @@ async function run() {
             if (newLikes >= 10) {
                 await mealsCollection.insertOne({
                     ...meal,
-                    likes: newLikes, 
+                    likes: newLikes,
                     post_time: new Date()
                 });
 
@@ -368,6 +385,12 @@ async function run() {
             }
         });
 
+        app.delete('/meal-requests/:id', async (req, res) => {
+            const id = req.params.id;
+            const result = await requestsCollection.deleteOne({ _id: new ObjectId(id) });
+            res.send(result);
+        });
+
         // =====================
         // REVIEWS 
         // =====================
@@ -376,20 +399,33 @@ async function run() {
             const review = req.body;
 
             const meal = await mealsCollection.findOne({ _id: new ObjectId(review.mealId) });
+
             if (meal) {
                 review.mealTitle = meal.title;
                 review.likes = meal.likes;
             }
-
-            const result = await reviewsCollection.insertOne(review);
 
             await mealsCollection.updateOne(
                 { _id: new ObjectId(review.mealId) },
                 { $inc: { reviews_count: 1 } }
             );
 
-            res.send(result);
+            const updatedMeal = await mealsCollection.findOne(
+                { _id: new ObjectId(review.mealId) },
+                { projection: { reviews_count: 1 } }
+            );
+
+            review.reviews_count = updatedMeal?.reviews_count || 1;
+
+            const result = await reviewsCollection.insertOne(review);
+
+            res.send({
+                success: true,
+                insertedId: result.insertedId,
+                review
+            });
         });
+
 
         app.get('/reviews', async (req, res) => {
             try {
@@ -405,6 +441,27 @@ async function run() {
             const mealId = req.params.mealId;
             const reviews = await reviewsCollection.find({ mealId }).toArray();
             res.send(reviews);
+        });
+
+        app.patch('/reviews/:id', async (req, res) => {
+            const id = req.params.id;
+            const { content } = req.body;
+
+            try {
+                const result = await reviewsCollection.updateOne(
+                    { _id: new ObjectId(id) },
+                    { $set: { content } }
+                );
+
+                if (result.matchedCount === 0) {
+                    return res.status(404).send({ message: "Review not found" });
+                }
+
+                res.send({ message: "Review updated successfully" });
+            } catch (err) {
+                console.error("Failed to update review:", err);
+                res.status(500).send({ message: "Failed to update review" });
+            }
         });
 
         app.delete('/reviews/:id', async (req, res) => {
