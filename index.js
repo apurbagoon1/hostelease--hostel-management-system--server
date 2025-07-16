@@ -1,6 +1,8 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const jwt = require('jsonwebtoken');
+const cookieParser = require('cookie-parser');
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 
 dotenv.config();
@@ -9,8 +11,18 @@ const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const app = express();
 const port = process.env.PORT || 5000;
 
-app.use(cors());
+app.use(
+    cors({
+        origin: ['http://localhost:5173',
+            'https://hostelease-d8bc6.web.app',
+            'https://hostelease-d8bc6.firebaseapp.com'
+        ],
+        credentials: true,
+    })
+);
+
 app.use(express.json());
+app.use(cookieParser());
 
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.zmvt0nb.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
 
@@ -22,9 +34,29 @@ const client = new MongoClient(uri, {
     }
 });
 
+function createToken(user) {
+    return jwt.sign(user, process.env.JWT_SECRET, {
+        expiresIn: '7d'
+    });
+}
+
+function verifyToken(req, res, next) {
+    const token = req.cookies.token;
+
+    if (!token) return res.status(401).send({ message: 'Unauthorized' });
+
+    jwt.verify(token, process.env.JWT_SECRET, (err, decoded) => {
+        if (err) return res.status(403).send({ message: 'Forbidden' });
+
+        req.user = decoded;
+        next();
+    });
+}
+
+
 async function run() {
     try {
-        await client.connect();
+        // await client.connect();
 
         const db = client.db("hostelease_user");
         const usersCollection = db.collection("users");
@@ -33,6 +65,32 @@ async function run() {
         const requestsCollection = db.collection("meal_requests");
         const reviewsCollection = db.collection("reviews");
         const upcomingMealsCollection = db.collection("upcomingMeals");
+
+        //========
+        // JWT
+        //========
+        app.post('/jwt', (req, res) => {
+            const user = req.body;
+            const token = createToken(user);
+
+            res.cookie('token', token, {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === "production",
+                sameSite: process.env.NODE_ENV === "production" ? "none" : "strict", 
+                maxAge: 7 * 24 * 60 * 60 * 1000
+            });
+
+            res.send({ success: true });
+        });
+
+        app.post('/logout', (req, res) => {
+            res.clearCookie('token', {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === "production",
+                sameSite: process.env.NODE_ENV === "production" ? "none" : "strict",
+            });
+            res.send({ message: 'Logged out successfully' });
+        });
 
         // ==========
         // USERS
@@ -43,7 +101,7 @@ async function run() {
             res.send(result);
         });
 
-        app.get('/users', async (req, res) => {
+        app.get('/users', verifyToken, async (req, res) => {
             const search = req.query.search || "";
             const query = {
                 $or: [
@@ -55,13 +113,13 @@ async function run() {
             res.send(users);
         });
 
-        app.get('/users/:email', async (req, res) => {
+        app.get('/users/:email', verifyToken, async (req, res) => {
             const email = req.params.email;
             const user = await usersCollection.findOne({ email });
             res.send(user || {});
         });
 
-        app.patch('/users/admin/:id', async (req, res) => {
+        app.patch('/users/admin/:id', verifyToken, async (req, res) => {
             const id = req.params.id;
             const result = await usersCollection.updateOne(
                 { _id: new ObjectId(id) },
@@ -73,7 +131,7 @@ async function run() {
         // ====================
         // PAYMENTS & BADGES
         // ====================
-        app.post('/create-payment-intent', async (req, res) => {
+        app.post('/create-payment-intent', verifyToken, async (req, res) => {
             const { amount } = req.body;
             if (!amount) {
                 return res.status(400).send({ error: "Amount is required" });
@@ -86,7 +144,7 @@ async function run() {
             res.send({ clientSecret: paymentIntent.client_secret });
         });
 
-        app.post('/payments', async (req, res) => {
+        app.post('/payments', verifyToken, async (req, res) => {
             const { userEmail, package, amount, transactionId } = req.body;
             await paymentsCollection.insertOne({
                 userEmail, package, amount, transactionId, date: new Date()
@@ -100,7 +158,7 @@ async function run() {
             res.send({ message: "Payment recorded & badge updated." });
         });
 
-        app.get('/payments', async (req, res) => {
+        app.get('/payments', verifyToken, async (req, res) => {
             try {
                 const userEmail = req.query.email;
 
@@ -344,13 +402,13 @@ async function run() {
         // ===============
         // REQUESTS
         // ===============
-        app.post('/meal-requests', async (req, res) => {
+        app.post('/meal-requests', verifyToken, async (req, res) => {
             const request = req.body;
             const result = await requestsCollection.insertOne(request);
             res.send(result);
         });
 
-        app.get('/meal-requests', async (req, res) => {
+        app.get('/meal-requests', verifyToken, async (req, res) => {
             try {
                 const search = req.query.search || "";
                 let query = {};
@@ -371,7 +429,7 @@ async function run() {
             }
         });
 
-        app.patch('/meal-requests/:id/serve', async (req, res) => {
+        app.patch('/meal-requests/:id/serve', verifyToken, async (req, res) => {
             const id = req.params.id;
             try {
                 const result = await requestsCollection.updateOne(
@@ -385,7 +443,7 @@ async function run() {
             }
         });
 
-        app.delete('/meal-requests/:id', async (req, res) => {
+        app.delete('/meal-requests/:id', verifyToken, async (req, res) => {
             const id = req.params.id;
             const result = await requestsCollection.deleteOne({ _id: new ObjectId(id) });
             res.send(result);
@@ -395,7 +453,7 @@ async function run() {
         // REVIEWS 
         // =====================
 
-        app.post('/reviews', async (req, res) => {
+        app.post('/reviews', verifyToken, async (req, res) => {
             const review = req.body;
 
             const meal = await mealsCollection.findOne({ _id: new ObjectId(review.mealId) });
@@ -427,7 +485,7 @@ async function run() {
         });
 
 
-        app.get('/reviews', async (req, res) => {
+        app.get('/reviews', verifyToken, async (req, res) => {
             try {
                 const reviews = await reviewsCollection.find().toArray();
                 res.send(reviews);
@@ -443,7 +501,7 @@ async function run() {
             res.send(reviews);
         });
 
-        app.patch('/reviews/:id', async (req, res) => {
+        app.patch('/reviews/:id', verifyToken, async (req, res) => {
             const id = req.params.id;
             const { content } = req.body;
 
@@ -464,7 +522,7 @@ async function run() {
             }
         });
 
-        app.delete('/reviews/:id', async (req, res) => {
+        app.delete('/reviews/:id', verifyToken, async (req, res) => {
             const id = req.params.id;
             try {
                 const result = await reviewsCollection.deleteOne({ _id: new ObjectId(id) });
@@ -478,8 +536,8 @@ async function run() {
             }
         });
 
-        await client.db("admin").command({ ping: 1 });
-        console.log("Connected to MongoDB!");
+        // await client.db("admin").command({ ping: 1 });
+        // console.log("Connected to MongoDB!");
     } finally {
         // await client.close();
     }
